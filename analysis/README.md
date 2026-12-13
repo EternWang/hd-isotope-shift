@@ -1,32 +1,37 @@
-# Analysis scripts
+# Reproduce the Day 4 analysis
 
-## 1. Recompute the Day 4 report values
+Run these commands from the `analysis/` directory after installing the [requirements](requirements.txt).
+
+## Reported measurements and trial statistics
 
 ```bash
 python recompute_tables_day4.py
 ```
 
-This script reproduces the Day 4 comparison table and uncertainty budget from the recorded trial shifts plus the quoted calibration term.
+The four trials per line, calibration terms, theoretical estimates and final measurements
+are transcribed from the [report source](../report/src/main.tex). The script writes
+the following files to [results](../results/).
 
-Outputs written to `../results/`:
+- [Comparison](../results/day4_tableII_compare.csv) uses the reported final shifts and computes signed differences from theory.
+- [Error budget](../results/day4_tableIII_error_budget.csv) recomputes the standard error and quadrature total from the listed trials and calibration term. The last column retains the report’s quoted total for comparison.
+- [JSON](../results/day4_summary.json) records the inputs and both sets of results.
+- The two PNG figures visualize these tables.
 
-- `day4_tableII_compare.csv`
-- `day4_tableIII_error_budget.csv`
-- `day4_summary.json`
-- `day4_shift_summary.png`
-- `day4_uncertainty_breakdown.png`
-
-## 2. Optional refit of raw scans
-
-Raw scan files are two-column CSVs:
-
-- column 1: time in seconds
-- column 2: detector signal in volts
-
-The helper script `fit_from_raw.py` fits a two-Gaussian plus linear-baseline model to a chosen time window. Because overlapping peaks and baseline drift can make the fit unstable, per-file windows are stored in `windows.json`.
-
-Batch example:
+## Optional raw scan fits
 
 ```bash
-python fit_from_raw.py --batch ../data/hd/day4_new_lamp --windows windows.json --plot
+python fit_from_raw.py --batch ../data/hd/day4_new_lamp --plot
+python fit_from_raw.py --csv ../data/hd/day4_new_lamp/6559-6561_L-H_trail_2.csv --left 5 --right 47 --plot
 ```
+
+Each input CSV contains time in seconds and detector signal in volts.
+The script looks up the filename in [windows.json](windows.json). Explicit
+`--left` and `--right` bounds override the stored window. Batch mode skips
+byte-identical files, including the second copy of Hα trial 3.
+
+The fitter locates separate local maxima in a smoothed trace. The expected separation
+helps select the starting pair. Both centers then vary freely within the window in a
+two-Gaussian fit with a linear baseline to the unsmoothed samples. A fitted center
+at the boundary triggers a warning. Review the `results/fit_*.png` overlays before
+interpreting a separation. The output is in seconds and does not include a new
+mercury calibration.

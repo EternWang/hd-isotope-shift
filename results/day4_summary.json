@@ -9,7 +9,9 @@
         1.8062
       ],
       "theory_A": 1.7858,
-      "calibration_term_A": 0.051
+      "calibration_term_A": 0.051,
+      "final_reported_A": 1.801,
+      "final_reported_total_A": 0.052
     },
     "Hbeta": {
       "trials_A": [
@@ -19,7 +21,9 @@
         1.2552
       ],
       "theory_A": 1.3228,
-      "calibration_term_A": 0.038
+      "calibration_term_A": 0.038,
+      "final_reported_A": 1.263,
+      "final_reported_total_A": 0.039
     }
   },
   "outputs": {

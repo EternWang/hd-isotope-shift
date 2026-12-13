@@ -1,128 +1,63 @@
-# H-D isotope shift in the Balmer series
+# Hydrogen–deuterium isotope shifts in the Balmer series
 
-This repository documents a hydrogen-deuterium isotope-shift measurement carried out with a scanning monochromator and photomultiplier readout. The focus here is the analysis workflow: repeated measurements, calibration-aware uncertainty propagation, and comparison with reduced-mass theory.
+We measured the spacing between hydrogen and deuterium emission lines with a scanning
+monochromator. Four scans per line show that the uncertainty in converting time to
+wavelength outweighs the scatter between scans. The reported Hα shift agrees with
+reduced-mass theory within its quoted uncertainty. Hβ falls 4.52% below the prediction.
 
-## Project Overview
+[Lab report](report/HD_final_report.pdf) · [Scan metadata](data/metadata.csv) · [Analysis notes](analysis/README.md) · [Numerical results](results/day4_summary.json)
 
-This repository shows careful treatment of repeated measurements, calibration terms,
-and sensitivity to window choices in raw-scan fitting. I keep both the table
-recomputation script and the optional raw-fit script visible so the repository
-distinguishes stable reported results from more assumption-sensitive exploratory fits.
+<img src="results/day4_shift_summary.png" alt="Day 4 reported Hα and Hβ isotope shifts with total uncertainties and reduced-mass theory values." width="780">
 
-## At a Glance
+## What the calculation reproduces
 
-- **Data workflow:** repeated H-D scans and calibration records are reduced into
-  comparison tables, uncertainty budgets, JSON summaries, and diagnostic figures.
-- **Methods signal:** repeated-measurement aggregation, calibration-aware uncertainty
-  propagation, and sensitivity checks for raw fitting windows.
-- **Reproducibility signal:** the main script recomputes the stable Day 4 results,
-  while the raw-fit helper keeps more assumption-sensitive choices separate and visible.
+The [report](report/src/main.tex) lists the individual trial shifts and the final calibrated
+measurements separately. The [summary script](analysis/recompute_tables_day4.py) takes both
+as inputs. It recomputes the mean and standard error of the four listed shifts, combines the
+standard error with the quoted calibration term in quadrature, and compares the report’s
+final measurements with theory.
 
-The repository separates stable reported results from more assumption-sensitive
-exploratory fits, so readers can see which outputs are used for the main conclusion.
-Beyond the spectroscopy result, it is structured as a compact empirical replication
-package: repeated measurements, calibration terms, window choices, comparison tables,
-and figures are linked through rerunnable code.
+| Line | Trial mean ± SEM (Å) | Calibration term (Å) | Recomputed total uncertainty (Å) | Reported result (Å) | Theory (Å) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hα | 1.8069 ± 0.0040 | 0.051 | 0.0512 | 1.801 ± 0.052 | 1.7858 |
+| Hβ | 1.2705 ± 0.0084 | 0.038 | 0.0389 | 1.263 ± 0.039 | 1.3228 |
 
-Authors: Hongyu Wang, Cici Zhang  
-Advisor: Philip Lubin, Department of Physics, UC Santa Barbara
-Code and reproducible analysis pipeline maintained by Hongyu Wang.
+The report gives statistical errors of 0.0044 Å and 0.0085 Å. The values above use the
+sample standard deviation of the listed trials divided by √4. The report does not specify
+a complete transformation from those trial means to the final central values, so the code
+preserves the reported values explicitly.
 
-## Sensitivity-Aware Design
+<img src="results/day4_uncertainty_breakdown.png" alt="The calibration terms dominate the recalculated uncertainties for both Balmer lines." width="780">
 
-Raw H-D doublet fits are sensitive to the chosen time window for each spectral line.
-Rather than embedding those choices inside the fitting code, this repository
-externalizes them to `analysis/windows.json`, so the assumptions are explicit,
-version-controlled, and easy to audit.
+## Reproduce the tables and figures
 
-The repo separates stable reported values from more assumption-sensitive exploratory
-fits:
-
-- `analysis/recompute_tables_day4.py` regenerates the Day 4 values used in the report.
-- `analysis/fit_from_raw.py` supports raw-scan refits for diagnostic checks.
-- `analysis/windows.json` records the fit-window choices used by the raw-scan helper.
-
-This structure makes the analysis closer to a small specification-audit package: a
-reader can see which results are treated as reported values, which results depend on
-extra modeling choices, and where those choices live.
-
-## Day 4 summary
-
-The final results come from the Day 4 new-lamp dataset, where four repeated scans were recorded for each Balmer line and combined with the quoted scan-rate calibration term.
-
-| Line | Experimental Delta lambda (A) | Total uncertainty (A) | Theory (A) | Percent difference |
-| --- | ---: | ---: | ---: | ---: |
-| H alpha | 1.801 | 0.052 | 1.7858 | +0.85% |
-| H beta | 1.263 | 0.039 | 1.3228 | -4.52% |
-
-`H alpha` is close to the theoretical value within the quoted total uncertainty. `H beta` shows the larger deviation and is the more calibration-sensitive result in this dataset.
-The `H beta` deviation exceeds the quoted total uncertainty, which the report treats as
-evidence of additional calibration and fit-window sensitivity for the more diffuse,
-overlapping line. The raw-fit helper keeps the window choices explicit in
-`analysis/windows.json` rather than hiding them inside the fitting code.
-
-## Analysis figures
-
-**Experimental shifts compared with theory**
-
-<img src="results/day4_shift_summary.png" alt="Day 4 isotope shift summary" width="760">
-
-**Statistical vs calibration uncertainty**
-
-<img src="results/day4_uncertainty_breakdown.png" alt="Day 4 uncertainty breakdown" width="760">
-
-## Python analysis workflow
-
-- Recompute the reported Day 4 values from the recorded trial shifts
-- Separate statistical scatter from the scan-rate calibration term
-- Propagate total uncertainty in quadrature
-- Export machine-readable outputs to CSV and JSON
-- Optionally refit raw H-D doublets with a two-Gaussian plus linear-baseline model
-
-The main reproducible script is [analysis/recompute_tables_day4.py](analysis/recompute_tables_day4.py). It regenerates the comparison table, the uncertainty-budget table, and the two summary figures shown above.
-
-The raw-scan fitting helper [analysis/fit_from_raw.py](analysis/fit_from_raw.py) is intentionally kept separate, because overlapping peaks and baseline drift make automated fits sensitive to the chosen time window. The repository includes `analysis/windows.json` so those window choices are explicit rather than hidden in the code.
-
-## Reproduce the Day 4 analysis
+From the repository root with Python 3.10 or newer, create a virtual environment.
+Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in PowerShell.
 
 ```bash
 python -m venv .venv
-pip install -r analysis/requirements.txt
+# Activate the environment before installing dependencies.
+python -m pip install -r analysis/requirements.txt
 python analysis/recompute_tables_day4.py
-```
-
-If `make` is available:
-
-```bash
-make all
-```
-
-Smoke test:
-
-```bash
 python -m unittest discover -s tests
 ```
 
-Generated outputs:
+The [results directory](results/) contains the comparison and uncertainty tables,
+the input and output values in JSON, and the two figures above.
 
-- `results/day4_tableII_compare.csv`
-- `results/day4_tableIII_error_budget.csv`
-- `results/day4_summary.json`
-- `results/day4_shift_summary.png`
-- `results/day4_uncertainty_breakdown.png`
-
-Optional raw-scan refit:
+### Inspect individual fits
 
 ```bash
-python analysis/fit_from_raw.py --batch data/hd/day4_new_lamp --windows analysis/windows.json --plot
+python analysis/fit_from_raw.py --batch data/hd/day4_new_lamp --plot
 ```
 
-## Repository structure
+This optional diagnostic fits two Gaussians and a linear baseline to each scan.
+The [time windows](analysis/windows.json) isolate the doublets. Peak overlap and
+baseline drift make the fitted separations sensitive to those windows.
+The second fitted peak in Hα trial 1 reaches a window edge with the supplied settings. The script flags that fit
+and withholds its separation. The diagnostic leaves the Day 4 summary unchanged.
 
-```text
-analysis/  Python scripts for table recomputation and raw-scan fitting
-data/      Mercury calibration scans, H-D scans, and metadata
-results/   Generated tables, JSON summaries, and diagnostic figures
-report/    Final PDF report and LaTeX source
-notes/     Lab notebook export
-```
+## Attribution
+
+Hongyu Wang and Cici Zhang worked with Philip Lubin, Department of Physics, UC Santa Barbara.
+Hongyu Wang maintains the analysis code.

@@ -13,6 +13,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -20,11 +21,58 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import curve_fit
+from scipy.signal import find_peaks
 
 
 def load_csv(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    arr = np.loadtxt(path, delimiter=",")
+    arr = np.loadtxt(path, delimiter=",", ndmin=2)
+    if arr.shape[1] != 2 or len(arr) < 9 or not np.isfinite(arr).all():
+        raise ValueError(f"{path}: expected at least nine finite time, voltage pairs.")
     return arr[:, 0], arr[:, 1]
+
+
+def peak_guesses(t, y, expected_dt=None):
+    """Seed the fit from two distinct local maxima in the selected scan."""
+    if len(t) < 9:
+        raise ValueError("The fit window needs more samples than the eight parameters.")
+    # Some long traces have timestamp resets outside the selected doublet.
+    if np.any(np.diff(t) <= 0):
+        raise ValueError("Time must increase strictly inside the selected window.")
+    if expected_dt is not None and not 0 < expected_dt < np.ptp(t):
+        raise ValueError("Expected separation must be positive and shorter than the scan window.")
+
+    # Day 4 is sampled at 1 kHz. Keep the smoothing scale in seconds.
+    step = np.median(np.diff(t))
+    smooth = gaussian_filter1d(y, sigma=min(0.2, np.ptp(t) / 50) / step)
+    distance = (0.4 * expected_dt if expected_dt else np.ptp(t) / 30) / step
+    peaks, props = find_peaks(smooth, prominence=0.01 * np.ptp(smooth), distance=max(1, distance))
+    if len(peaks) < 2:
+        raise ValueError("Fewer than two distinct peaks. Check the chosen window.")
+    # Ranking by signal alone can select adjacent samples of the same peak.
+    # Use separation only to seed the optimizer. Both centers remain free.
+    i, j = np.triu_indices(len(peaks), k=1)
+    prominence = props["prominences"]
+    score = np.sqrt(prominence[i] * prominence[j])
+    if expected_dt is not None:
+        separation = t[peaks[j]] - t[peaks[i]]
+        score /= 1 + ((separation - expected_dt) / (0.3 * expected_dt)) ** 2
+    best = np.argmax(score)
+    return t[peaks[i[best]]], t[peaks[j[best]]]
+
+
+def unique_scans(folder, windows):
+    """Keep the configured filename when a scan was exported twice."""
+    paths = sorted(folder.glob("*.csv"), key=lambda p: (p.name not in windows, p.name))
+    if not paths:
+        raise ValueError(f"No CSV scans in {folder}")
+    seen = {}
+    for path in paths:
+        digest = sha256(path.read_bytes()).digest()
+        if digest in seen:
+            print(f"Skipping {path.name} (identical to {seen[digest]})")
+            continue
+        seen[digest] = path.name
+        yield path
 
 
 def model(t, A1, mu1, sig1, A2, mu2, sig2, c0, c1):
@@ -49,7 +97,7 @@ def fit_window(
     y_window = y[mask]
 
     n_points = len(t_window)
-    downsample = max(1, n_points // 30000)
+    downsample = max(1, (n_points + 29999) // 30000)
     t_fit = t_window[::downsample]
     y_fit = y_window[::downsample]
 
@@ -68,14 +116,18 @@ def fit_window(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--csv", type=str, help="Path to a single CSV file")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--csv", type=Path, help="Path to a single CSV file")
     parser.add_argument("--expected-dt", type=float, default=None, help="Expected peak separation in seconds")
     parser.add_argument("--left", type=float, default=None)
     parser.add_argument("--right", type=float, default=None)
     parser.add_argument("--plot", action="store_true", help="Save fit overlay plots into ../results/")
-    parser.add_argument("--batch", type=str, help="Folder of CSV files to process")
-    parser.add_argument("--windows", type=str, default="windows.json", help="JSON file with per-file windows")
+    inputs.add_argument("--batch", type=Path, help="Folder of CSV files to process")
+    parser.add_argument("--windows", type=Path, default=Path(__file__).with_name("windows.json"),
+                        help="Per-file settings, overridden by explicit command-line options")
     args = parser.parse_args()
+    if (args.left is None) != (args.right is None):
+        parser.error("Supply --left and --right together.")
 
     outdir = Path(__file__).resolve().parents[1] / "results"
     outdir.mkdir(exist_ok=True, parents=True)
@@ -92,39 +144,28 @@ def main() -> None:
             else:
                 left, right = float(t[0]), float(t[-1])
 
-        t_window = t[(t >= left) & (t <= right)]
-        y_window = y[(t >= left) & (t <= right)]
-        y_smooth = gaussian_filter1d(y_window, sigma=200)
-        idx = np.argsort(y_smooth)[-8:]
-        candidates = np.sort(t_window[idx])
+        left, right = max(left, t[0]), min(right, t[-1])
+        mask = (t >= left) & (t <= right)
+        mu1_guess, mu2_guess = peak_guesses(t[mask], y[mask], expected_dt)
 
-        if expected_dt is not None and len(candidates) >= 2:
-            best_pair = None
-            best_score = np.inf
-            for i in range(len(candidates)):
-                for j in range(i + 1, len(candidates)):
-                    dt = abs(candidates[j] - candidates[i])
-                    score = ((dt - expected_dt) / expected_dt) ** 2
-                    if score < best_score:
-                        best_score = score
-                        best_pair = (candidates[i], candidates[j])
-            mu1_guess, mu2_guess = best_pair
-        else:
-            mu1_guess, mu2_guess = candidates[-2], candidates[-1]
-
-        popt, perr, (t_fit, y_fit) = fit_window(t, y, left, right, mu1_guess, mu2_guess)
+        popt, _, (t_fit, y_fit) = fit_window(t, y, left, right, mu1_guess, mu2_guess)
         _, mu1, _, _, mu2, _, _, _ = popt
         delta_t = abs(mu2 - mu1)
+        resolution = np.median(np.diff(t[mask]))
+        at_bound = min(mu1, mu2) <= left + resolution or max(mu1, mu2) >= right - resolution
 
         print(f"\n{csv_path.name}")
         print(f"  window: [{left:.3f}, {right:.3f}] s")
-        print(f"  mu1 = {mu1:.6f} s, mu2 = {mu2:.6f} s, Delta t = {delta_t:.6f} s")
+        if at_bound:
+            print("  Warning: fitted center at a window edge. Separation withheld. Inspect the fit.")
+        else:
+            print(f"  mu1 = {mu1:.6f} s, mu2 = {mu2:.6f} s, Delta t = {delta_t:.6f} s")
 
         if args.plot:
             t_dense = np.linspace(left, right, 2000)
             plt.figure(figsize=(7.0, 4.0))
             plt.plot(t_fit, y_fit, label="Data (downsampled)")
-            plt.plot(t_dense, model(t_dense, *popt), label="Fit")
+            plt.plot(t_dense, model(t_dense, *popt), label="Fit (center at edge)" if at_bound else "Fit")
             plt.xlabel("Time (s)")
             plt.ylabel("Signal (V)")
             plt.title(f"{csv_path.stem}: two-peak fit")
@@ -135,21 +176,19 @@ def main() -> None:
             plt.close()
             print(f"  saved plot: {outpath}")
 
-    if args.batch:
-        windows = json.loads(Path(args.windows).read_text(encoding="utf-8"))
-        batch_dir = Path(args.batch)
-        for csv_path in sorted(batch_dir.glob("*.csv")):
-            config = windows.get(csv_path.name, {})
+    windows = json.loads(args.windows.read_text(encoding="utf-8"))
+    scans = unique_scans(args.batch, windows) if args.batch else [args.csv]
+    for csv_path in scans:
+        config = windows.get(csv_path.name, {})
+        try:
             run_one(
                 csv_path,
-                expected_dt=config.get("expected_dt_s", args.expected_dt),
-                left=config.get("left_s", args.left),
-                right=config.get("right_s", args.right),
+                expected_dt=args.expected_dt if args.expected_dt is not None else config.get("expected_dt_s"),
+                left=args.left if args.left is not None else config.get("left_s"),
+                right=args.right if args.right is not None else config.get("right_s"),
             )
-    else:
-        if not args.csv:
-            raise SystemExit("Provide --csv or --batch.")
-        run_one(Path(args.csv), expected_dt=args.expected_dt, left=args.left, right=args.right)
+        except ValueError as exc:
+            parser.error(f"{csv_path.name}: {exc}")
 
 
 if __name__ == "__main__":

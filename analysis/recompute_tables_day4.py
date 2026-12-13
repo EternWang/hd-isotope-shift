@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Recompute the Day 4 isotope-shift tables and summary plots.
 
-This script reproduces the published Day 4 values from:
-- the four recorded trial shifts for H alpha and H beta,
-- the reduced-mass theory values quoted in the report,
-- the calibration term included in the report's uncertainty budget.
+The comparison uses the report's final values. The uncertainty check uses
+the four recorded shifts for each line and the quoted calibration terms.
 
 Outputs are written into ../results/ as CSV, JSON, and PNG files.
 """
@@ -45,13 +43,10 @@ LINE_LABELS = {
 }
 
 OUTDIR = Path(__file__).resolve().parents[1] / "results"
-OUTDIR.mkdir(parents=True, exist_ok=True)
 BLUE = "#2F6B9A"
 ORANGE = "#D97935"
 GREEN = "#5B8C5A"
-RED = "#B4554B"
 GRAY = "#4A5568"
-LIGHT = "#EEF2F6"
 
 
 def set_plot_style() -> None:
@@ -111,7 +106,7 @@ def plot_shift_summary(df_compare: pd.DataFrame) -> None:
         ecolor="#7FA7C7",
         capsize=5,
         markersize=8,
-        label="Experiment",
+        label="Reported shift ± total uncertainty",
     )
     ax.scatter(
         theory_values,
@@ -123,24 +118,24 @@ def plot_shift_summary(df_compare: pd.DataFrame) -> None:
         zorder=3,
     )
     for idx, pct in enumerate(percent_offsets):
-        x_text = max(exp_values[idx] + exp_sigma[idx], theory_values[idx]) + 0.01
+        x_text = max(exp_values[idx] + exp_sigma[idx], theory_values[idx]) + 0.015
         ax.text(x_text, y[idx], f"{pct:+.2f}%", va="center", fontsize=9.5, color=GRAY)
         y_offset = 0.18 if idx == 0 else -0.22
         ax.text(
             exp_values[idx],
             y[idx] + y_offset,
-            f"{exp_values[idx]:.3f} +/- {exp_sigma[idx]:.3f}",
+            f"{exp_values[idx]:.3f} ± {exp_sigma[idx]:.3f} Å",
             ha="center",
             fontsize=9,
             color=BLUE,
         )
 
     ax.set_yticks(y, labels)
-    ax.set_xlabel("Isotope shift Delta lambda (Angstrom)")
-    ax.set_title("Day 4 H-D isotope shifts vs reduced-mass theory")
-    ax.set_xlim(1.18, 1.88)
+    ax.set_xlabel("Isotope shift Δλ (Å)")
+    ax.set_title("Day 4 · Reported isotope shifts and reduced-mass predictions", pad=12, fontsize=13)
+    ax.set_xlim(1.15, 1.97)
     ax.set_ylim(-0.55, 1.55)
-    ax.legend(loc="center right")
+    ax.legend(loc="upper right", fontsize=9.5)
     save_figure(fig, OUTDIR / "day4_shift_summary.png")
 
 
@@ -169,8 +164,8 @@ def plot_uncertainty_breakdown(df_budget: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(7.8, 4.4))
     bars = ax.barh(y, values, color=colors, height=0.58)
     ax.set_yticks(y, row_labels)
-    ax.set_xlabel("Uncertainty contribution (Angstrom)")
-    ax.set_title("Day 4 uncertainty budget: calibration dominates", loc="left", pad=12)
+    ax.set_xlabel("Uncertainty (Å)")
+    ax.set_title("Day 4 · Recomputed uncertainty from four trials per line", pad=12, fontsize=13)
     ax.set_xlim(0, max(values) + 0.012)
     ax.grid(axis="x")
     ax.grid(axis="y", visible=False)
@@ -180,7 +175,7 @@ def plot_uncertainty_breakdown(df_budget: pd.DataFrame) -> None:
         ax.text(
             value + 0.0012,
             bar.get_y() + bar.get_height() / 2,
-            f"{value:.3f}",
+            f"{value:.4f}",
             ha="left",
             va="center",
             fontsize=8.5,
@@ -190,6 +185,7 @@ def plot_uncertainty_breakdown(df_budget: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    OUTDIR.mkdir(parents=True, exist_ok=True)
     compare_rows: list[dict[str, float | str]] = []
     budget_rows: list[dict[str, float | str]] = []
     summary: dict[str, object] = {"day": "Day4", "inputs": {}, "outputs": {}}
@@ -228,6 +224,8 @@ def main() -> None:
             "trials_A": trials.tolist(),
             "theory_A": theory_value,
             "calibration_term_A": calibration_term,
+            "final_reported_A": final_value,
+            "final_reported_total_A": final_total,
         }
         summary["outputs"][line_key] = {
             "line_label": display_label,
