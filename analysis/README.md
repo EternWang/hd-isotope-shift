@@ -15,7 +15,8 @@ the following files to [results](../results/).
 - [Comparison](../results/day4_tableII_compare.csv) uses the reported final shifts and computes signed differences from theory.
 - [Error budget](../results/day4_tableIII_error_budget.csv) recomputes the standard error and quadrature total from the listed trials and calibration term. The last column retains the report’s quoted total for comparison.
 - [JSON](../results/day4_summary.json) records the inputs and both sets of results.
-- The two PNG figures visualize these tables.
+- The PNG and SVG figures show deviations from theory and the two uncertainty terms.
+- The two trial 2 scans show the constrained fits in seconds. These overlays use the raw files and the windows below. The tables use the published lab values independently.
 
 ## Optional raw scan fits
 

@@ -4,7 +4,7 @@
 The comparison uses the report's final values. The uncertainty check uses
 the four recorded shifts for each line and the quoted calibration terms.
 
-Outputs are written into ../results/ as CSV, JSON, and PNG files.
+Outputs are written into ../results/ as CSV, JSON, PNG, and SVG files.
 """
 
 from __future__ import annotations
@@ -43,35 +43,30 @@ LINE_LABELS = {
 }
 
 OUTDIR = Path(__file__).resolve().parents[1] / "results"
-BLUE = "#2F6B9A"
-ORANGE = "#D97935"
-GREEN = "#5B8C5A"
-GRAY = "#4A5568"
+BLUE = "#116398"
+ORANGE = "#b14b12"
+GRAY = "#475462"
 
 
 def set_plot_style() -> None:
-    plt.rcParams.update(
-        {
-            "figure.dpi": 140,
-            "savefig.dpi": 240,
-            "font.family": "DejaVu Sans",
-            "font.size": 10.5,
-            "axes.titlesize": 14,
-            "axes.labelsize": 11,
-            "axes.spines.top": False,
-            "axes.spines.right": False,
-            "axes.grid": True,
-            "grid.color": "#D9DEE7",
-            "grid.linewidth": 0.8,
-            "grid.alpha": 0.75,
-            "legend.frameon": False,
-        }
-    )
+    plt.rcParams.update({
+        "font.family": "STIXGeneral", "mathtext.fontset": "stix", "font.size": 12.5,
+        "axes.titlesize": 14, "axes.titlepad": 9, "axes.labelsize": 13,
+        "axes.edgecolor": "#34393f", "axes.linewidth": .7, "axes.axisbelow": True,
+        "axes.grid": True, "grid.color": "#dce0e5", "grid.linewidth": .55,
+        "grid.linestyle": "--", "xtick.color": "#34393f", "ytick.color": "#34393f",
+        "legend.frameon": False, "legend.fontsize": 11.5, "savefig.dpi": 240,
+        "svg.hashsalt": "physics",
+    })
 
 
 def save_figure(fig: plt.Figure, path: Path) -> None:
-    fig.tight_layout()
-    fig.savefig(path, bbox_inches="tight", facecolor="white")
+    """Retain PNGs for notebooks and use a vector copy in the README."""
+    fig.savefig(path, facecolor="white")
+    svg = path.with_suffix(".svg")
+    fig.savefig(svg, facecolor="white", metadata={"Date": None})
+    lines = svg.read_text(encoding="utf-8").splitlines()
+    svg.write_text("".join(line.rstrip() + "\n" for line in lines), encoding="utf-8")
     plt.close(fig)
 
 
@@ -88,100 +83,78 @@ def percent_diff(exp_value: float, theory_value: float) -> float:
 
 
 def plot_shift_summary(df_compare: pd.DataFrame) -> None:
+    """Express both transitions relative to their own reduced-mass prediction."""
     set_plot_style()
-    labels = df_compare["Line"].tolist()
-    y = np.arange(len(labels))
-    exp_values = df_compare["Delta_lambda_exp_A"].to_numpy(dtype=float)
-    exp_sigma = df_compare["Sigma_total_A"].to_numpy(dtype=float)
-    theory_values = df_compare["Delta_lambda_th_A"].to_numpy(dtype=float)
-    percent_offsets = df_compare["Percent_difference_%"].to_numpy(dtype=float)
-
-    fig, ax = plt.subplots(figsize=(7.4, 3.8))
-    ax.errorbar(
-        exp_values,
-        y,
-        xerr=exp_sigma,
-        fmt="o",
-        color=BLUE,
-        ecolor="#7FA7C7",
-        capsize=5,
-        markersize=8,
-        label="Reported shift ± total uncertainty",
-    )
-    ax.scatter(
-        theory_values,
-        y,
-        marker="s",
-        s=55,
-        color=ORANGE,
-        label="Theory",
-        zorder=3,
-    )
-    for idx, pct in enumerate(percent_offsets):
-        x_text = max(exp_values[idx] + exp_sigma[idx], theory_values[idx]) + 0.015
-        ax.text(x_text, y[idx], f"{pct:+.2f}%", va="center", fontsize=9.5, color=GRAY)
-        y_offset = 0.18 if idx == 0 else -0.22
-        ax.text(
-            exp_values[idx],
-            y[idx] + y_offset,
-            f"{exp_values[idx]:.3f} ± {exp_sigma[idx]:.3f} Å",
-            ha="center",
-            fontsize=9,
-            color=BLUE,
-        )
-
-    ax.set_yticks(y, labels)
-    ax.set_xlabel("Isotope shift Δλ (Å)")
-    ax.set_title("Day 4 · Reported isotope shifts and reduced-mass predictions", pad=12, fontsize=13)
-    ax.set_xlim(1.15, 1.97)
-    ax.set_ylim(-0.55, 1.55)
-    ax.legend(loc="upper right", fontsize=9.5)
+    offset = df_compare["Percent_difference_%"].to_numpy()
+    error = 100 * df_compare["Sigma_total_A"] / df_compare["Delta_lambda_th_A"]
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    fig.subplots_adjust(left=.125, right=.955, bottom=.21, top=.85)
+    ax.axvline(0, color=GRAY, lw=1.2, ls="--")
+    ax.errorbar(offset, [1, 0], xerr=error, fmt="o", ms=6.2, color=BLUE,
+                capsize=4, elinewidth=1.6)
+    for value, y in zip(offset, [1, 0]):
+        ax.annotate(f"{value:+.2f}%", (value, y), xytext=(0, 11), color=BLUE,
+                    ha="center", textcoords="offset points",
+                    bbox=dict(facecolor="white", edgecolor="none", pad=1))
+    ax.set_yticks([1, 0], [r"H$\alpha$", r"H$\beta$"])
+    ax.set_ylim(-.56, 1.64)
+    ax.margins(x=.10)
+    ax.set_xlabel("Deviation from theory (%)")
+    ax.set_title("(a)  Reported isotope shifts")
     save_figure(fig, OUTDIR / "day4_shift_summary.png")
 
 
 def plot_uncertainty_breakdown(df_budget: pd.DataFrame) -> None:
     set_plot_style()
-    labels = df_budget["Line"].tolist()
-    stat = df_budget["Statistical_SEM_A"].to_numpy(dtype=float)
-    cal = df_budget["Calibration_A"].to_numpy(dtype=float)
-    total = df_budget["Total_quadrature_A"].to_numpy(dtype=float)
-
-    rows: list[tuple[str, float, str]] = []
-    for line_label, stat_value, cal_value, total_value in zip(labels, stat, cal, total):
-        rows.extend(
-            [
-                (f"{line_label} | Statistical SEM", stat_value, BLUE),
-                (f"{line_label} | Calibration term", cal_value, ORANGE),
-                (f"{line_label} | Total quadrature", total_value, GREEN),
-            ]
-        )
-
-    row_labels = [row[0] for row in rows]
-    values = np.array([row[1] for row in rows], dtype=float)
-    colors = [row[2] for row in rows]
-    y = np.arange(len(rows))[::-1]
-
-    fig, ax = plt.subplots(figsize=(7.8, 4.4))
-    bars = ax.barh(y, values, color=colors, height=0.58)
-    ax.set_yticks(y, row_labels)
+    # Show the two inputs, since adding them in quadrature makes the total
+    # almost indistinguishable from the calibration term on this scale.
+    stat = df_budget["Statistical_SEM_A"].to_numpy()
+    cal = df_budget["Calibration_A"].to_numpy()
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    fig.subplots_adjust(left=.125, right=.955, bottom=.21, top=.85)
+    ax.hlines([1, 0], stat, cal, color="#bbc5cc", lw=1.3)
+    ax.plot(stat, [1, 0], "o", color=BLUE, label="Trial SEM", ms=6.5)
+    ax.plot(cal, [1, 0], "D", color=ORANGE, label="Calibration", ms=6)
+    ax.set_yticks([1, 0], [r"H$\alpha$", r"H$\beta$"])
+    ax.set_ylim(-.55, 1.78)
+    ax.set_xlim(left=0, right=1.12*max(cal.max(), stat.max()))
     ax.set_xlabel("Uncertainty (Å)")
-    ax.set_title("Day 4 · Recomputed uncertainty from four trials per line", pad=12, fontsize=13)
-    ax.set_xlim(0, max(values) + 0.012)
-    ax.grid(axis="x")
-    ax.grid(axis="y", visible=False)
-    ax.tick_params(axis="y", labelsize=8.5)
-
-    for bar, value in zip(bars, values):
-        ax.text(
-            value + 0.0012,
-            bar.get_y() + bar.get_height() / 2,
-            f"{value:.4f}",
-            ha="left",
-            va="center",
-            fontsize=8.5,
-            color="#1F2937",
-        )
+    ax.set_title("(b)  Sources of uncertainty")
+    ax.legend(loc="upper center", ncol=2, handletextpad=.25, columnspacing=1.0)
     save_figure(fig, OUTDIR / "day4_uncertainty_breakdown.png")
+
+
+def plot_example_scans() -> None:
+    """Show one matched pair of increasing-wavelength scans in the time domain."""
+    if __package__:
+        from .fit_from_raw import fit_window, load_csv, model, peak_guesses
+    else:
+        from fit_from_raw import fit_window, load_csv, model, peak_guesses
+
+    directory = Path(__file__).resolve().parent
+    scans = directory.parent / "data" / "hd" / "day4_new_lamp"
+    windows = json.loads((directory / "windows.json").read_text(encoding="utf-8"))
+    set_plot_style()
+    for stem, line, name in [
+        ("6559-6561_L-H_trail_2.csv", r"H$\alpha$", "halpha"),
+        ("4859-4862_L-H_trail_2.csv", r"H$\beta$", "hbeta"),
+    ]:
+        time, signal = load_csv(scans / stem)
+        window = windows[stem]
+        lo = max(window["left_s"], time[0])
+        hi = min(window["right_s"], time[-1])
+        mask = (time >= lo) & (time <= hi)
+        seeds = peak_guesses(time[mask], signal[mask], window["expected_dt_s"])
+        params, _, _ = fit_window(time, signal, lo, hi, *seeds)
+        fig, ax = plt.subplots(figsize=(4.8, 3.65))
+        fig.subplots_adjust(left=.18, right=.955, bottom=.19, top=.86)
+        ax.plot(time[mask], signal[mask], lw=.5, color=BLUE, rasterized=True)
+        grid = np.linspace(lo, hi, 1400)
+        ax.plot(grid, model(grid, *params), color=ORANGE, lw=1.6)
+        ax.set(xlim=(lo, hi), xlabel="Scan time (s)", ylabel="Detector signal (V)",
+               title=f"{line} doublet")
+        ax.margins(y=.1)
+        save_figure(fig, OUTDIR / f"scan_{name}.png")
 
 
 def main() -> None:
@@ -249,6 +222,7 @@ def main() -> None:
 
     plot_shift_summary(df_compare)
     plot_uncertainty_breakdown(df_budget)
+    plot_example_scans()
 
     print("Wrote:")
     print(" -", OUTDIR / "day4_tableII_compare.csv")
